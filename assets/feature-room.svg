@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900">
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#d8d4c5"/><stop offset="1" stop-color="#a99f89"/></linearGradient>
+    <linearGradient id="window" x2="0" y2="1"><stop stop-color="#edf0e4"/><stop offset="1" stop-color="#a9b7a3"/></linearGradient>
+    <linearGradient id="drape" x2="1"><stop stop-color="#f2eee2"/><stop offset=".45" stop-color="#d4cbb8"/><stop offset="1" stop-color="#fbf7ec"/></linearGradient>
+  </defs>
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <rect y="735" width="1200" height="165" fill="#a89b84"/>
+  <rect x="130" y="60" width="710" height="690" fill="#797664"/>
+  <rect x="151" y="82" width="670" height="650" fill="url(#window)"/>
+  <path d="M152 489Q288 358 420 458T642 408T821 467V732H152Z" fill="#83927b"/>
+  <path d="M152 543Q290 448 427 523T649 489T821 536V732H152Z" fill="#71816e" opacity=".8"/>
+  <path d="M486 82V731M151 380H821" stroke="#f5f0e2" stroke-width="17"/>
+  <path d="M117 41Q199 102 287 48V780Q202 749 117 791Z" fill="url(#drape)"/>
+  <path d="M164 55Q192 280 166 769M218 59Q248 308 224 770" fill="none" stroke="#b8ae9c" stroke-width="12"/>
+  <path d="M848 48Q952 105 1082 55V820Q955 778 848 744Z" fill="url(#drape)"/>
+  <path d="M894 62Q931 297 899 770M959 66Q991 320 961 788M1021 65Q1056 330 1027 802" fill="none" stroke="#b7ad9b" stroke-width="12"/>
+  <path d="M0 670L448 900H0Z" fill="#e9d5ac" opacity=".5"/>
+  <path d="M374 772Q375 694 433 687H650Q713 692 718 772V822H374Z" fill="#8a806c"/>
+  <rect x="394" y="728" width="145" height="85" rx="23" fill="#b0a38c"/>
+  <rect x="551" y="727" width="141" height="87" rx="23" fill="#a0947c"/>
+  <path d="M364 786H724L696 842H386Z" fill="#706959"/>
+  <path d="M391 841L380 900M699 840L713 899" stroke="#514c40" stroke-width="13"/>
+  <path d="M1070 688Q1062 522 1094 405M1088 544Q1003 500 1008 437Q1080 446 1092 520Q1111 441 1170 448Q1165 520 1098 558" fill="none" stroke="#5e6d52" stroke-width="8"/>
+  <path d="M1060 695H1150L1138 790H1074Z" fill="#998268"/>
+</svg>

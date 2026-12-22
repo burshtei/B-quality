@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 620">
+  <defs>
+    <linearGradient id="wall" x2="0" y2="1"><stop stop-color="#ddd7c9"/><stop offset="1" stop-color="#bdb29e"/></linearGradient>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#edf0e4"/><stop offset="1" stop-color="#bac4ae"/></linearGradient>
+    <linearGradient id="linen" x2="0" y2="1"><stop stop-color="#f0eadc"/><stop offset="1" stop-color="#cfc4b0"/></linearGradient>
+  </defs>
+  <rect width="800" height="620" fill="url(#wall)"/><rect y="496" width="800" height="124" fill="#a99b83"/>
+  <rect x="160" y="54" width="480" height="448" fill="#696a58"/><rect x="179" y="72" width="442" height="411" fill="url(#sky)"/>
+  <path d="M180 366Q269 280 355 345T499 326T621 348V483H180Z" fill="#909d84"/>
+  <path d="M171 50H649V252Q405 305 171 252Z" fill="url(#linen)"/>
+  <path d="M171 251Q280 289 405 259T649 250" fill="none" stroke="#aa9f8c" stroke-width="8"/>
+  <path d="M180 286Q291 320 405 291T621 284" fill="none" stroke="#f3eddf" stroke-width="12"/>
+  <path d="M182 316Q297 349 405 323T620 316" fill="none" stroke="#eee7d8" stroke-width="13"/>
+  <path d="M184 348Q292 375 404 351T618 346" fill="none" stroke="#e9e1d2" stroke-width="13"/>
+  <path d="M180 72V483M621 72V483" stroke="#f4eedf" stroke-width="8"/>
+  <path d="M276 499H532L568 533H238Z" fill="#887962"/><path d="M265 526V594M543 526V594" stroke="#5b5448" stroke-width="13"/>
+  <ellipse cx="401" cy="573" rx="241" ry="21" fill="#625b4d" opacity=".16"/>
+</svg>
