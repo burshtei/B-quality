@@ -1,6 +1,6 @@
-# SUNLESS
+# B.Quality
 
-A Hebrew, right-to-left SUNLESS storefront and local CMS v2 prototype. The storefront, price calculator, draft workflow, CSV tools, version history, and assistant run in the browser; state is persisted in `localStorage`.
+A Hebrew, right-to-left B.Quality storefront and local CMS v2 prototype. The storefront, price calculator, draft workflow, CSV tools, version history, and assistant run in the browser; state is persisted in `localStorage`.
 
 ## Run locally
 
@@ -8,7 +8,7 @@ A Hebrew, right-to-left SUNLESS storefront and local CMS v2 prototype. The store
 npm run start
 ```
 
-Then open <http://localhost:4173>. No build step or package installation is required.
+Then open <http://localhost:4173>. Node.js is required; no package installation or build step is needed. Heroku starts the app with the same `npm start` command and supplies its listening port through `PORT`.
 
 ## CMS
 

@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "sunless-cms-v2";
+  const STORAGE_KEY = "bquality-cms-v2";
+  const LEGACY_STORAGE_KEY = "sunless-cms-v2";
   const WIDTHS = [120, 180, 240, 320];
   const DEFAULT_STATE = {
     viewMode: "published",
@@ -45,7 +46,7 @@
 
   function loadState() {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!saved) return initializeState(clone(DEFAULT_STATE));
       const parsed = JSON.parse(saved);
       if (!validSnapshot(parsed.published) || !validSnapshot(parsed.draft) || !Array.isArray(parsed.versions) || !Array.isArray(parsed.audit)) {
@@ -55,7 +56,7 @@
       parsed.versionCounter = Number.isInteger(parsed.versionCounter) && parsed.versionCounter > 0 ? parsed.versionCounter : 1;
       return parsed;
     } catch (error) {
-      console.error("Could not load SUNLESS state:", error);
+      console.error("Could not load B.Quality state:", error);
       const fresh = initializeState(clone(DEFAULT_STATE));
       return fresh;
     }
@@ -73,7 +74,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       return true;
     } catch (error) {
-      console.error("Could not persist SUNLESS state:", error);
+      console.error("Could not persist B.Quality state:", error);
       persistenceFailed = true;
       showToast("השינויים מוצגים באתר אך לא ניתן לשמור אותם בדפדפן.");
       return false;
@@ -551,7 +552,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "sunless-price-matrix.csv";
+    link.download = "bquality-price-matrix.csv";
     link.click();
     URL.revokeObjectURL(url);
   });
