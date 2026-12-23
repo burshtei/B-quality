@@ -8,6 +8,7 @@
     <title>B.Quality — אור, בדיוק במידה</title>
     <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
+    <script>window.BQUALITY_ADMIN_AUTH = false;</script>
     <script src="./app.js" defer></script>
   </head>
   <body>
@@ -31,9 +32,9 @@
       </nav>
       <div class="header-tools">
         <span class="mode-chip" id="modeChip"><i></i><span>Live · v1</span></span>
-        <a class="header-phone" id="headerPhone" href="tel:036818080"></a>
+        <a class="header-phone" id="headerPhone" href="tel:0546565124"></a>
         <button class="icon-button menu-toggle" id="menuToggle" aria-label="פתיחת תפריט">☰</button>
-        <button class="button button-outline admin-trigger" id="adminTrigger">ניהול אתר <span aria-hidden="true">↗</span></button>
+        <button class="button button-outline admin-trigger" id="adminTrigger" hidden>ניהול אתר <span aria-hidden="true">↗</span></button>
       </div>
     </header>
 
@@ -119,12 +120,12 @@
 
       <section class="contact-strip" id="contact">
         <div><span class="eyebrow">בואו נדבר על הצללה</span><h2>יש חלון? יש לנו<br /><em>רעיון בשבילו.</em></h2></div>
-        <div class="contact-info"><span id="footerAddress"></span><span id="footerHours"></span><a id="footerPhone" href="tel:036818080"></a></div>
+        <div class="contact-info"><span id="footerAddress"></span><span id="footerHours"></span><a id="footerPhone" href="tel:0546565124"></a></div>
         <a class="button button-light" id="whatsappLink" href="#" target="_blank" rel="noreferrer">נדבר בוואטסאפ <span>↗</span></a>
       </section>
     </main>
 
-    <footer class="site-footer"><a class="brand brand-footer" href="#home"><span class="brand-mark"><i></i><i></i><i></i></span><span class="brand-word">B<span class="brand-period">.</span>Quality<small>SHADE YOUR WAY</small></span></a><span>© <span id="year"></span> B.Quality. נוצר באור.</span><button class="footer-admin" id="footerAdmin">ניהול מערכת</button><span class="footer-version" id="footerVersion">גרסה חיה v1</span></footer>
+    <footer class="site-footer"><a class="brand brand-footer" href="#home"><span class="brand-mark"><i></i><i></i><i></i></span><span class="brand-word">B<span class="brand-period">.</span>Quality<small>SHADE YOUR WAY</small></span></a><span>© <span id="year"></span> B.Quality. נוצר באור.</span><button class="footer-admin" id="footerAdmin" hidden>ניהול מערכת</button><span class="footer-version" id="footerVersion">גרסה חיה v1</span></footer>
 
     <button class="assistant-launcher" id="assistantLauncher" aria-label="שיחה עם סאני"><span>✳</span><small>סאני</small></button>
     <section class="assistant-panel" id="assistantPanel" aria-label="העוזרת סאני" hidden>
@@ -134,7 +135,7 @@
     </section>
 
     <div class="admin-backdrop" id="adminBackdrop" hidden></div>
-    <aside class="admin-panel" id="adminPanel" aria-label="ניהול אתר" aria-hidden="true">
+    <aside class="admin-panel" id="adminPanel" aria-label="ניהול אתר" aria-hidden="true" hidden>
       <div class="admin-heading"><div><span class="eyebrow">B.Quality / CMS v2</span><h2>ניהול האתר</h2></div><button class="icon-button" id="adminClose" aria-label="סגירה">×</button></div>
       <div class="admin-mode-row"><span class="mode-chip" id="adminModeChip"><i></i><span>Live · v1</span></span><button class="button button-small button-outline" id="enterDraft">עריכת טיוטה</button></div>
       <nav class="admin-tabs" aria-label="מודולי ניהול">
