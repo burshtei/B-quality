@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#f4f1e8" />
+    <title>כניסת מנהל · B.Quality</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/login.js" defer></script>
+  </head>
+  <body class="login-page">
+    <main class="login-card">
+      <a class="brand login-brand" href="/" aria-label="B.Quality — ראשי">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="brand-word">B<span class="brand-period">.</span>Quality<small>SHADE YOUR WAY</small></span>
+      </a>
+      <span class="eyebrow"><span class="eyebrow-line"></span> אזור מאובטח</span>
+      <h1>כניסת מנהל</h1>
+      <p>התחברו כדי לנהל תוכן, מוצרים ומחירים באתר.</p>
+      <form id="loginForm" method="post" action="/api/auth/login">
+        <label for="username">שם משתמש</label>
+        <input id="username" name="username" autocomplete="username" required maxlength="100" />
+        <label for="password">סיסמה</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" />
+        <p class="login-error" id="loginError" role="alert" aria-live="assertive" hidden></p>
+        <button class="button button-dark full-width" type="submit" id="loginButton">כניסה למערכת</button>
+      </form>
+      <a class="login-home" href="/">חזרה לאתר</a>
+    </main>
+  </body>
+</html>
