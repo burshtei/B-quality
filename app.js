@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = "bquality-cms-v2";
   const LEGACY_STORAGE_KEY = "sunless-cms-v2";
+  const isAdmin = window.BQUALITY_ADMIN_AUTH === true;
   const WIDTHS = [120, 180, 240, 320];
   const DEFAULT_STATE = {
     viewMode: "published",
@@ -14,7 +15,7 @@
       aboutText: "כבר יותר מ־25 שנה שאנחנו עוזרים לאנשים להרגיש בבית. אנחנו משלבים היכרות עמוקה עם חומר, אור וטכנולוגיה — כדי ליצור פתרונות הצללה שנראים נכון, עובדים נכון, ומרגישים בדיוק שלכם.",
       address: "דרך השלום 7, תל אביב",
       hours: "א׳–ה׳ 09:00–18:00 · ו׳ 09:00–13:00",
-      phone: "03-681-8080",
+      phone: "0546565124",
       matrix: [
         { height: 160, prices: [1200, 1500, 1900, 2400] },
         { height: 220, prices: [1450, 1800, 2250, 2850] },
@@ -111,6 +112,13 @@
 
   function render() {
     const snapshot = activeSnapshot();
+    $("#modeChip").hidden = !isAdmin;
+    $("#adminTrigger").hidden = !isAdmin;
+    $("#footerAdmin").hidden = !isAdmin;
+    if (!isAdmin) {
+      $("#adminPanel").hidden = true;
+      if (state.viewMode === "draft") state.viewMode = "published";
+    }
     $("#announcement").textContent = snapshot.banner;
     $("#heroTitle").innerHTML = titleMarkup(snapshot.heroTitle);
     $("#heroSubtitle").textContent = snapshot.heroSubtitle;
@@ -340,6 +348,8 @@
   }
 
   function openAdmin(tab = "content") {
+    if (!isAdmin) return;
+    $("#adminPanel").hidden = false;
     $("#adminPanel").classList.add("open");
     $("#adminPanel").setAttribute("aria-hidden", "false");
     $("#adminBackdrop").hidden = false;
@@ -353,6 +363,7 @@
     $("#adminPanel").classList.remove("open");
     $("#adminPanel").setAttribute("aria-hidden", "true");
     $("#adminBackdrop").hidden = true;
+    if (isAdmin) $("#adminPanel").hidden = true;
   }
 
   function selectTab(name) {
@@ -371,6 +382,7 @@
   }
 
   function publish() {
+    if (!isAdmin) return;
     if (state.viewMode !== "draft") {
       showToast("יש להיכנס למצב טיוטה לפני פרסום.");
       return;
@@ -388,6 +400,7 @@
   }
 
   function discardDraft() {
+    if (!isAdmin) return;
     state.draft = clone(state.published);
     state.viewMode = "published";
     recordAudit("ביטול טיוטה", `חזרה לגרסה v${state.versionCounter}`);
@@ -398,6 +411,7 @@
   }
 
   function restoreVersion(versionNumber) {
+    if (!isAdmin) return;
     const record = state.versions.find((version) => version.ver === versionNumber);
     if (!record) {
       showToast("הגרסה לא נמצאה");
@@ -489,6 +503,7 @@
   $$(".main-nav a").forEach((link) => link.addEventListener("click", () => $(".main-nav").classList.remove("open")));
   $$(".admin-tabs button").forEach((button) => button.addEventListener("click", () => selectTab(button.dataset.tab)));
   $("#enterDraft").addEventListener("click", () => {
+    if (!isAdmin) return;
     state.viewMode = "draft";
     persist();
     render();
@@ -496,6 +511,7 @@
     showToast("מצב טיוטה פעיל. האתר החי לא השתנה.");
   });
   $("#previewDraft").addEventListener("click", () => {
+    if (!isAdmin) return;
     state.viewMode = "draft";
     persist();
     render();
@@ -509,7 +525,7 @@
   $("#refreshDiff").addEventListener("click", renderDiff);
   $("#contentForm").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (state.viewMode !== "draft") return;
+    if (!isAdmin || state.viewMode !== "draft") return;
     const form = new FormData(event.currentTarget);
     for (const key of ["banner", "heroTitle", "heroSubtitle", "aboutText", "hours", "phone", "address"]) {
       state.draft[key] = String(form.get(key) || "").trim();
@@ -520,11 +536,12 @@
     showToast("השינויים נשמרו בטיוטה");
   });
   $("#contentForm").addEventListener("input", (event) => {
+    if (!isAdmin) return;
     if (event.target.name) state.draft[event.target.name] = event.target.value;
   });
   $("#productAddForm").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (state.viewMode !== "draft") return;
+    if (!isAdmin || state.viewMode !== "draft") return;
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") || "").trim();
     const room = String(form.get("room") || "").trim();
@@ -570,7 +587,7 @@
     }
   });
   $("#importCsv").addEventListener("click", () => {
-    if (state.viewMode !== "draft") return;
+    if (!isAdmin || state.viewMode !== "draft") return;
     const matrix = checkCsv($("#csvPaste").value);
     if (!matrix) return;
     state.draft.matrix = matrix;

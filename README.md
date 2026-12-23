@@ -12,7 +12,9 @@ Then open <http://localhost:4173>. Node.js is required; no package installation 
 
 ## CMS
 
-Choose **ניהול אתר** to open the CMS. Switch to **עריכת טיוטה** before changing content, matrix prices, or products. Preview the draft, publish it as a new version, or discard it. CSV imports require the exact header `height_cm,w120,w180,w240,w320` and strictly ascending, unique heights.
+The management UI is available only to authenticated admins at `/admin`. Configure `ADMIN_PASSWORD` (and optionally `ADMIN_USERNAME`, default `admin`) before starting the server. The authenticated session lasts 12 hours.
+
+Switch to **עריכת טיוטה** before changing content, matrix prices, or products. Preview the draft, publish it as a new version, or discard it. CSV imports require the exact header `height_cm,w120,w180,w240,w320` and strictly ascending, unique heights.
 
 Prices use the next configured width and height tier (ceiling; dimensions above the final tier are capped). Estimates include product multipliers, a Somfy motor adjustment, and any clearance discount.
 
