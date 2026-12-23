@@ -1,94 +1,81 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "bquality-cms-v2";
-  const LEGACY_STORAGE_KEY = "sunless-cms-v2";
   const isAdmin = window.BQUALITY_ADMIN_AUTH === true;
+  if (!window.BQUALITY_BOOTSTRAP) {
+    console.error("The server did not provide initial B.Quality content.");
+    document.body.textContent = "לא ניתן לטעון את תוכן האתר. נסו לרענן את העמוד.";
+    return;
+  }
   const WIDTHS = [120, 180, 240, 320];
-  const DEFAULT_STATE = {
-    viewMode: "published",
-    versionCounter: 1,
-    published: {
-      banner: "ייעוץ אישי, מדידה בבית והתקנה מקצועית · לתאם ביקור",
-      heroTitle: "אור, בדיוק|במידה שלכם.",
-      heroSubtitle: "אנחנו מאמינים שאור טוב משנה הכול. פתרונות הצללה מדויקים, בעיצוב שנכון לכם — מהחלון הראשון ועד הפרט האחרון.",
-      aboutText: "כבר יותר מ־25 שנה שאנחנו עוזרים לאנשים להרגיש בבית. אנחנו משלבים היכרות עמוקה עם חומר, אור וטכנולוגיה — כדי ליצור פתרונות הצללה שנראים נכון, עובדים נכון, ומרגישים בדיוק שלכם.",
-      address: "דרך השלום 7, תל אביב",
-      hours: "א׳–ה׳ 09:00–18:00 · ו׳ 09:00–13:00",
-      phone: "0546565124",
-      matrix: [
-        { height: 160, prices: [1200, 1500, 1900, 2400] },
-        { height: 220, prices: [1450, 1800, 2250, 2850] },
-        { height: 280, prices: [1750, 2150, 2700, 3400] },
-      ],
-      products: [
-        { id: 1, name: "וילון רך", room: "סלון", mult: 1, clearance: false },
-        { id: 2, name: "רומן טבעי", room: "חדר שינה", mult: 1.08, clearance: false },
-        { id: 3, name: "ונציאני עץ", room: "משרד", mult: 1.18, clearance: true, clearanceDiscountPct: 25 },
-      ],
-    },
-    draft: null,
-    versions: [],
-    audit: [],
-  };
   const clone = (value) => JSON.parse(JSON.stringify(value));
-  const state = loadState();
+  const state = window.BQUALITY_BOOTSTRAP;
+  state.draft ||= clone(state.published);
+  state.versions ||= [];
+  state.audit ||= [];
+  state.viewMode = "published";
   const $ = (selector, scope = document) => scope.querySelector(selector);
   const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
   let toastTimer;
-  let persistenceFailed = false;
-  persist();
+  let saveQueue = Promise.resolve(true);
 
-  function validSnapshot(snapshot) {
-    return snapshot && typeof snapshot === "object" &&
-      ["banner", "heroTitle", "heroSubtitle", "aboutText", "address", "hours", "phone"].every((key) => typeof snapshot[key] === "string") &&
-      Array.isArray(snapshot.matrix) && Array.isArray(snapshot.products);
-  }
-
-  function loadState() {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (!saved) return initializeState(clone(DEFAULT_STATE));
-      const parsed = JSON.parse(saved);
-      if (!validSnapshot(parsed.published) || !validSnapshot(parsed.draft) || !Array.isArray(parsed.versions) || !Array.isArray(parsed.audit)) {
-        throw new Error("מבנה נתונים לא תקין");
+  async function adminRequest(url, options = {}) {
+    const response = await fetch(url, {
+      credentials: "same-origin",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": state.csrfToken || "",
+        ...options.headers,
+      },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      window.location.assign("/admin");
+      throw new Error("פג תוקף החיבור. יש להתחבר שוב.");
+    }
+    if (!response.ok) {
+      if (response.status === 409) {
+        showToast("התוכן השתנה בחלון אחר. העמוד יתרענן כדי לטעון את הגרסה העדכנית.");
+        setTimeout(() => window.location.reload(), 1200);
       }
-      parsed.viewMode = parsed.viewMode === "draft" ? "draft" : "published";
-      parsed.versionCounter = Number.isInteger(parsed.versionCounter) && parsed.versionCounter > 0 ? parsed.versionCounter : 1;
-      return parsed;
-    } catch (error) {
-      console.error("Could not load B.Quality state:", error);
-      const fresh = initializeState(clone(DEFAULT_STATE));
-      return fresh;
+      const error = new Error(result.error || "לא ניתן לשמור את השינויים.");
+      error.status = response.status;
+      throw error;
     }
+    return result;
   }
 
-  function initializeState(next) {
-    next.draft = clone(next.published);
-    next.versions = [{ ver: 1, at: new Date().toISOString(), note: "גרסה ראשונית", snap: clone(next.published) }];
-    next.audit = [`${new Date().toISOString()} · יצירת מערכת · גרסה ראשונית`];
-    return next;
+  function mergeServerState(updated) {
+    const viewMode = state.viewMode;
+    const csrfToken = state.csrfToken;
+    Object.assign(state, updated, { viewMode, csrfToken });
   }
 
-  function persist() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      return true;
-    } catch (error) {
-      console.error("Could not persist B.Quality state:", error);
-      persistenceFailed = true;
-      showToast("השינויים מוצגים באתר אך לא ניתן לשמור אותם בדפדפן.");
-      return false;
-    }
+  function persist(action = "שמירת תוכן", detail = "") {
+    if (!isAdmin) return Promise.resolve(false);
+    const draft = clone(state.draft);
+    saveQueue = saveQueue.then(async () => {
+      try {
+        const updated = await adminRequest("/api/admin/draft", {
+          method: "PUT",
+          body: JSON.stringify({ draft, revision: state.revision, action, detail }),
+        });
+        mergeServerState(updated);
+        renderDiff();
+        renderVersions();
+        return true;
+      } catch (error) {
+        console.error("Could not save B.Quality draft:", error);
+        showToast(error.message);
+        return false;
+      }
+    });
+    return saveQueue;
   }
 
   function activeSnapshot() {
     return state.viewMode === "draft" ? state.draft : state.published;
-  }
-
-  function recordAudit(action, detail = "") {
-    state.audit.unshift(`${new Date().toISOString()} · ${action}${detail ? ` · ${detail}` : ""}`);
-    state.audit = state.audit.slice(0, 80);
   }
 
   function escapeHtml(value) {
@@ -257,7 +244,7 @@
         return;
       }
       row.prices[Number(input.dataset.widthIndex)] = value;
-      persist();
+      persist("עדכון מחירון", `${row.height} ס"מ · מדרגת רוחב ${WIDTHS[Number(input.dataset.widthIndex)]}`);
       render();
     }));
   }
@@ -272,10 +259,10 @@
       const item = button.closest(".product-editor");
       const product = state.draft.products.find((product) => product.id === Number(item.dataset.id));
       state.draft.products = state.draft.products.filter((product) => product.id !== Number(item.dataset.id));
-      recordAudit("מחיקת מוצר", product?.name || "");
-      persist();
+      persist("מחיקת מוצר", product?.name || "").then((saved) => {
+        if (saved) showToast("המוצר הוסר מהטיוטה");
+      });
       render();
-      showToast("המוצר הוסר מהטיוטה");
     }));
     $$("#productEditorList [data-edit]").forEach((button) => button.addEventListener("click", () => editProduct(button.closest(".product-editor"))));
   }
@@ -304,10 +291,10 @@
         name: val("name").value.trim(), room: val("room").value.trim(), mult,
         clearance: val("clearance").checked, clearanceDiscountPct: discount,
       });
-      recordAudit("עריכת מוצר", product.name);
-      persist();
+      persist("עריכת מוצר", product.name).then((saved) => {
+        if (saved) showToast("הטיוטה עודכנה");
+      });
       render();
-      showToast("הטיוטה עודכנה");
     });
   }
 
@@ -373,60 +360,74 @@
 
   function showToast(message) {
     const toast = $("#toast");
-    toast.textContent = persistenceFailed
-      ? "השינויים מוצגים באתר אך לא ניתן לשמור אותם בדפדפן."
-      : message;
+    toast.textContent = message;
     toast.classList.add("visible");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove("visible"), 2500);
   }
 
-  function publish() {
+  async function publish() {
     if (!isAdmin) return;
     if (state.viewMode !== "draft") {
       showToast("יש להיכנס למצב טיוטה לפני פרסום.");
       return;
     }
-    state.published = clone(state.draft);
-    state.versionCounter += 1;
-    const record = { ver: state.versionCounter, at: new Date().toISOString(), note: "פרסום טיוטה", snap: clone(state.published) };
-    state.versions.push(record);
-    state.viewMode = "published";
-    recordAudit("פרסום", `גרסה v${state.versionCounter}`);
-    persist();
-    render();
-    syncContentForm();
-    showToast(`האתר החי עודכן לגרסה v${state.versionCounter}`);
-  }
-
-  function discardDraft() {
-    if (!isAdmin) return;
-    state.draft = clone(state.published);
-    state.viewMode = "published";
-    recordAudit("ביטול טיוטה", `חזרה לגרסה v${state.versionCounter}`);
-    persist();
-    render();
-    syncContentForm();
-    showToast("הטיוטה בוטלה. האתר החי נשאר ללא שינוי.");
-  }
-
-  function restoreVersion(versionNumber) {
-    if (!isAdmin) return;
-    const record = state.versions.find((version) => version.ver === versionNumber);
-    if (!record) {
-      showToast("הגרסה לא נמצאה");
-      return;
+    try {
+      if (!(await saveQueue)) {
+        showToast("לא ניתן לפרסם לפני שהטיוטה נשמרת בהצלחה.");
+        return;
+      }
+      const updated = await adminRequest("/api/admin/publish", {
+        method: "POST",
+        body: JSON.stringify({ revision: state.revision }),
+      });
+      mergeServerState(updated);
+      state.viewMode = "published";
+      render();
+      syncContentForm();
+      showToast(`האתר החי עודכן לגרסה v${state.versionCounter}`);
+    } catch (error) {
+      console.error("Could not publish B.Quality content:", error);
+      showToast(error.message);
     }
-    state.published = clone(record.snap);
-    state.draft = clone(record.snap);
-    state.versionCounter += 1;
-    state.versions.push({ ver: state.versionCounter, at: new Date().toISOString(), note: `שחזור v${versionNumber}`, snap: clone(state.published) });
-    state.viewMode = "published";
-    recordAudit("שחזור גרסה", `v${versionNumber} שוחזרה כ־v${state.versionCounter}`);
-    persist();
-    render();
-    syncContentForm();
-    showToast(`גרסה v${versionNumber} שוחזרה`);
+  }
+
+  async function discardDraft() {
+    if (!isAdmin) return;
+    try {
+      await saveQueue;
+      const updated = await adminRequest("/api/admin/discard", {
+        method: "POST",
+        body: JSON.stringify({ revision: state.revision }),
+      });
+      mergeServerState(updated);
+      state.viewMode = "published";
+      render();
+      syncContentForm();
+      showToast("הטיוטה בוטלה. האתר החי נשאר ללא שינוי.");
+    } catch (error) {
+      console.error("Could not discard B.Quality draft:", error);
+      showToast(error.message);
+    }
+  }
+
+  async function restoreVersion(versionNumber) {
+    if (!isAdmin) return;
+    try {
+      await saveQueue;
+      const updated = await adminRequest("/api/admin/restore", {
+        method: "POST",
+        body: JSON.stringify({ revision: state.revision, version: versionNumber }),
+      });
+      mergeServerState(updated);
+      state.viewMode = "published";
+      render();
+      syncContentForm();
+      showToast(`גרסה v${versionNumber} שוחזרה`);
+    } catch (error) {
+      console.error("Could not restore B.Quality version:", error);
+      showToast(error.message);
+    }
   }
 
   function parseCsv(text) {
@@ -499,13 +500,21 @@
   $("#footerAdmin").addEventListener("click", () => openAdmin("versions"));
   $("#adminClose").addEventListener("click", closeAdmin);
   $("#adminBackdrop").addEventListener("click", closeAdmin);
+  $("#adminLogout").addEventListener("click", async () => {
+    try {
+      await adminRequest("/api/auth/logout", { method: "POST", body: "{}" });
+      window.location.assign("/");
+    } catch (error) {
+      console.error("Could not end B.Quality admin session:", error);
+      showToast(error.message);
+    }
+  });
   $("#menuToggle").addEventListener("click", () => $(".main-nav").classList.toggle("open"));
   $$(".main-nav a").forEach((link) => link.addEventListener("click", () => $(".main-nav").classList.remove("open")));
   $$(".admin-tabs button").forEach((button) => button.addEventListener("click", () => selectTab(button.dataset.tab)));
   $("#enterDraft").addEventListener("click", () => {
     if (!isAdmin) return;
     state.viewMode = "draft";
-    persist();
     render();
     syncContentForm();
     showToast("מצב טיוטה פעיל. האתר החי לא השתנה.");
@@ -513,7 +522,6 @@
   $("#previewDraft").addEventListener("click", () => {
     if (!isAdmin) return;
     state.viewMode = "draft";
-    persist();
     render();
     closeAdmin();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -530,10 +538,10 @@
     for (const key of ["banner", "heroTitle", "heroSubtitle", "aboutText", "hours", "phone", "address"]) {
       state.draft[key] = String(form.get(key) || "").trim();
     }
-    recordAudit("שמירת תוכן", "עודכנו שדות התוכן");
-    persist();
+    persist("שמירת תוכן", "עודכנו שדות התוכן").then((saved) => {
+      if (saved) showToast("השינויים נשמרו בטיוטה");
+    });
     render();
-    showToast("השינויים נשמרו בטיוטה");
   });
   $("#contentForm").addEventListener("input", (event) => {
     if (!isAdmin) return;
@@ -556,13 +564,13 @@
       name, room, mult, clearance: form.get("clearance") === "on", clearanceDiscountPct: discount,
     };
     state.draft.products.push(product);
-    recordAudit("הוספת מוצר", name);
-    persist();
+    persist("הוספת מוצר", name).then((saved) => {
+      if (saved) showToast("המוצר נוסף לטיוטה");
+    });
     event.currentTarget.reset();
     event.currentTarget.elements.mult.value = "1";
     event.currentTarget.elements.clearanceDiscountPct.value = "20";
     render();
-    showToast("המוצר נוסף לטיוטה");
   });
   $("#exportCsv").addEventListener("click", () => {
     const blob = new Blob([csvText(state.draft.matrix)], { type: "text/csv;charset=utf-8" });
@@ -591,10 +599,10 @@
     const matrix = checkCsv($("#csvPaste").value);
     if (!matrix) return;
     state.draft.matrix = matrix;
-    recordAudit("ייבוא CSV", `${matrix.length} מדרגות גובה`);
-    persist();
+    persist("ייבוא CSV", `${matrix.length} מדרגות גובה`).then((saved) => {
+      if (saved) showToast("המחירון יובא לטיוטה");
+    });
     render();
-    showToast("המחירון יובא לטיוטה");
     $("#csvFeedback").textContent = "הייבוא הושלם בהצלחה.";
     $("#csvFeedback").className = "csv-feedback success";
   });
