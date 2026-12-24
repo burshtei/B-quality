@@ -200,3 +200,55 @@ test("admin login, server-side publishing, persistence, and session controls", a
   const sessionEnded = await fetch(`${baseUrl}/api/admin/state`, { headers: secureHeaders({ Cookie: cookie }) });
   assert.equal(sessionEnded.status, 401);
 });
+
+test("production Heroku startup falls back to writable ephemeral storage", async () => {
+  const herokuEnv = { ...process.env };
+  delete herokuEnv.DATA_DIR;
+  const herokuServer = spawn(process.execPath, ["server.js"], {
+    cwd: root,
+    env: {
+      ...herokuEnv,
+      NODE_ENV: "production",
+      DYNO: "web.1",
+      TRUST_PROXY: "true",
+      ADMIN_USERNAME: "editor",
+      ADMIN_PASSWORD: adminPassword,
+      PORT: "0",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  let output = "";
+  let errorOutput = "";
+  const started = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);
+    herokuServer.stdout.on("data", (chunk) => {
+      output += chunk.toString();
+      if (/B\.Quality listening on port \d+/.test(output)) {
+        clearTimeout(timeout);
+        resolve();
+      }
+    });
+    herokuServer.stderr.on("data", (chunk) => {
+      errorOutput += chunk.toString();
+      output += chunk.toString();
+    });
+    herokuServer.once("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    herokuServer.once("exit", (code) => {
+      clearTimeout(timeout);
+      reject(new Error(`Server exited (${code}): ${output}`));
+    });
+  });
+
+  await started;
+  assert.match(errorOutput, /ephemeral Heroku storage/);
+  if (herokuServer.exitCode === null) {
+    const exited = once(herokuServer, "exit");
+    herokuServer.kill("SIGTERM");
+    await exited;
+  }
+  fs.rmSync("/tmp/bquality-data", { recursive: true, force: true });
+});

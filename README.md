@@ -24,13 +24,14 @@ Use the platform's secret manager for configuration; never commit credentials. P
 
 - `NODE_ENV=production`
 - `ADMIN_PASSWORD` with at least 16 characters
-- `DATA_DIR` as an absolute path on a **persistent writable volume**
 - `PORT` if the platform assigns the listening port
 - `TRUST_PROXY=true` only when the app is reachable exclusively through a trusted HTTPS reverse proxy that replaces forwarded headers. Leave it unset when TLS terminates in Node.
 
-The app refuses to start in production without a strong admin password and persistent-storage path. It sets restrictive permissions on its data directory and database. Use the `/healthz` endpoint for platform health checks through the HTTPS proxy. Put TLS in front of the app; all production routes require HTTPS.
+The app refuses to start in production without a strong admin password. When `DATA_DIR` is unset, it uses an absolute application-data directory, or `/tmp/bquality-data` on Heroku. Set `DATA_DIR` to an absolute path on a persistent writable volume for durable storage. It sets restrictive permissions on its data directory and database. Use the `/healthz` endpoint for platform health checks through the HTTPS proxy. Put TLS in front of the app; all production routes require HTTPS.
 
 **Deployment topology:** The built-in SQLite store is designed for one app instance on a host with persistent disk. Do not run multiple replicas against separate local disks. Stop the app cleanly before copying the database file for a backup, and test restores. For horizontal scaling, high availability, or network-mounted storage, migrate the data layer to a managed PostgreSQL service before adding replicas.
+
+**Heroku:** Set `ADMIN_PASSWORD` (at least 16 characters) and `TRUST_PROXY=true` in Heroku Config Vars. Heroku dyno disk, including `/tmp/bquality-data`, is ephemeral and is lost on restart or redeploy; use Heroku Postgres or an external SQLite-compatible persistent store before relying on published CMS data. The repository includes a `Procfile` that starts the app with `npm start`.
 
 The app's sign-in throttle is process-local. Keep the app behind a trusted HTTPS edge and configure edge-level rate limiting for `/api/auth/login` before exposing it to the public internet.
 
