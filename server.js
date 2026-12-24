@@ -10,6 +10,7 @@ const { promisify } = require("node:util");
 const root = __dirname;
 const isProduction = process.env.NODE_ENV === "production";
 const trustProxy = process.env.TRUST_PROXY === "true";
+const isHeroku = Boolean(process.env.DYNO);
 const port = process.env.PORT === undefined ? 4173 : Number(process.env.PORT);
 const adminUsername = process.env.ADMIN_USERNAME || "admin";
 const adminPassword = process.env.ADMIN_PASSWORD || "";
@@ -42,12 +43,18 @@ if (isProduction) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error("PORT must be an integer between 0 and 65535.");
   }
-  if (!process.env.DATA_DIR || !path.isAbsolute(process.env.DATA_DIR)) {
-    throw new Error("Production requires DATA_DIR to be an absolute path on persistent storage.");
+  if (process.env.DATA_DIR && !path.isAbsolute(process.env.DATA_DIR)) {
+    throw new Error("DATA_DIR must be an absolute path.");
   }
 }
 
-const dataDirectory = process.env.DATA_DIR || path.join(root, "data");
+const dataDirectory = process.env.DATA_DIR
+  || (isHeroku ? "/tmp/bquality-data" : path.join(root, "data"));
+if (isProduction && !process.env.DATA_DIR) {
+  console.warn(isHeroku
+    ? "DATA_DIR is not set; using ephemeral Heroku storage at /tmp/bquality-data."
+    : "DATA_DIR is not set; using local application storage.");
+}
 fs.mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
 fs.chmodSync(dataDirectory, 0o700);
 const databasePath = path.join(dataDirectory, "bquality.sqlite");
