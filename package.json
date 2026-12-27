@@ -6,7 +6,13 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "build": "tsc --project tsconfig.json && tsc --project tsconfig.client.json",
+    "heroku-postbuild": "npm run build",
+    "start": "node dist/server.js",
+    "test": "npm run build && node --test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }

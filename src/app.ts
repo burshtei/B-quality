@@ -1,3 +1,12 @@
+import type { PriceRow, Product, SiteSnapshot, SiteState } from "./types";
+
+declare global {
+  interface Window {
+    BQUALITY_ADMIN_AUTH?: boolean;
+    BQUALITY_BOOTSTRAP?: SiteState;
+  }
+}
+
 (() => {
   "use strict";
 
@@ -8,28 +17,49 @@
     return;
   }
   const WIDTHS = [120, 180, 240, 320];
-  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const CONTENT_FIELDS = ["banner", "heroTitle", "heroSubtitle", "aboutText", "hours", "phone", "address"] as const;
+  interface DomElement extends HTMLElement {
+    value: string;
+    href: string;
+    disabled: boolean;
+    checked: boolean;
+    files: FileList | null;
+    name: string;
+    elements: HTMLFormControlsCollection;
+    reset(): void;
+    click(): void;
+    download: string;
+  }
+  const clone = <T>(value: T): T => structuredClone(value);
   const state = window.BQUALITY_BOOTSTRAP;
   state.draft ||= clone(state.published);
   state.versions ||= [];
   state.audit ||= [];
   state.viewMode = "published";
-  const $ = (selector, scope = document) => scope.querySelector(selector);
-  const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
-  let toastTimer;
-  let saveQueue = Promise.resolve(true);
+  const $ = <T extends Element = DomElement>(selector: string, scope: ParentNode = document): T => {
+    const element = scope.querySelector<T>(selector);
+    if (!element) throw new Error(`Missing required page element: ${selector}`);
+    return element;
+  };
+  const $$ = <T extends Element = DomElement>(selector: string, scope: ParentNode = document): T[] =>
+    [...scope.querySelectorAll<T>(selector)];
+  let toastTimer: ReturnType<typeof setTimeout>;
+  let saveQueue: Promise<boolean> = Promise.resolve(true);
 
-  async function adminRequest(url, options = {}) {
+  function errorMessage(error: unknown, fallback: string): string {
+    return error instanceof Error ? error.message : fallback;
+  }
+
+  async function adminRequest(url: string, options: RequestInit = {}): Promise<Record<string, unknown>> {
+    const headers = new Headers(options.headers);
+    headers.set("Content-Type", "application/json");
+    headers.set("X-CSRF-Token", state.csrfToken || "");
     const response = await fetch(url, {
       credentials: "same-origin",
       ...options,
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": state.csrfToken || "",
-        ...options.headers,
-      },
+      headers,
     });
-    const result = await response.json().catch(() => ({}));
+    const result = await response.json().catch((): Record<string, unknown> => ({})) as Record<string, unknown>;
     if (response.status === 401) {
       window.location.assign("/admin");
       throw new Error("פג תוקף החיבור. יש להתחבר שוב.");
@@ -39,14 +69,12 @@
         showToast("התוכן השתנה בחלון אחר. העמוד יתרענן כדי לטעון את הגרסה העדכנית.");
         setTimeout(() => window.location.reload(), 1200);
       }
-      const error = new Error(result.error || "לא ניתן לשמור את השינויים.");
-      error.status = response.status;
-      throw error;
+      throw Object.assign(new Error(typeof result.error === "string" ? result.error : "לא ניתן לשמור את השינויים."), { status: response.status });
     }
     return result;
   }
 
-  function mergeServerState(updated) {
+  function mergeServerState(updated: Record<string, unknown>): void {
     const viewMode = state.viewMode;
     const csrfToken = state.csrfToken;
     Object.assign(state, updated, { viewMode, csrfToken });
@@ -67,7 +95,7 @@
         return true;
       } catch (error) {
         console.error("Could not save B.Quality draft:", error);
-        showToast(error.message);
+        showToast(errorMessage(error, "לא ניתן לשמור את השינויים."));
         return false;
       }
     });
@@ -78,23 +106,24 @@
     return state.viewMode === "draft" ? state.draft : state.published;
   }
 
-  function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, (char) => ({
+  function escapeHtml(value: unknown): string {
+    const replacements: Record<string, string> = {
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    })[char]);
+    };
+    return String(value).replace(/[&<>"']/g, (char) => replacements[char] ?? char);
   }
 
-  function formatPrice(value) {
+  function formatPrice(value: number): string {
     return new Intl.NumberFormat("he-IL", { maximumFractionDigits: 0 }).format(Math.round(value));
   }
 
-  function phoneHref(phone) {
+  function phoneHref(phone: string): string {
     return `tel:${String(phone).replace(/[^\d+]/g, "")}`;
   }
 
-  function titleMarkup(text) {
+  function titleMarkup(text: string): string {
     const parts = String(text).split("|", 2);
-    return `${escapeHtml(parts[0])}${parts[1] ? `<br /><em>${escapeHtml(parts[1])}</em>` : ""}`;
+    return `${escapeHtml(parts[0] ?? "")}${parts[1] ? `<br /><em>${escapeHtml(parts[1])}</em>` : ""}`;
   }
 
   function render() {
@@ -121,7 +150,8 @@
     $("#draftVersion").textContent = `· גרסה חיה v${state.versionCounter}`;
     const modeText = state.viewMode === "draft" ? `Draft · v${state.versionCounter}` : `Live · v${state.versionCounter}`;
     for (const chip of [$("#modeChip"), $("#adminModeChip")]) {
-      chip.querySelector("span").textContent = modeText;
+      const label = chip.querySelector("span");
+      if (label) label.textContent = modeText;
       chip.classList.toggle("is-draft", state.viewMode === "draft");
     }
     $("#footerVersion").textContent = state.viewMode === "draft" ? `תצוגת טיוטה · v${state.versionCounter}` : `גרסה חיה v${state.versionCounter}`;
@@ -135,8 +165,11 @@
   }
 
   function syncContentForm() {
-    for (const key of ["banner", "heroTitle", "heroSubtitle", "aboutText", "hours", "phone", "address"]) {
-      $("#contentForm").elements[key].value = state.draft[key];
+    for (const key of CONTENT_FIELDS) {
+      const field = $("#contentForm").elements.namedItem(key);
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+        field.value = state.draft[key];
+      }
     }
   }
 
@@ -147,36 +180,36 @@
     "./assets/feature-room.svg",
   ];
 
-  function startingPrice(snapshot, product) {
+  function startingPrice(snapshot: SiteSnapshot, product: Product): number {
     const height = tierFor(220, snapshot.matrix.map((row) => row.height));
     const row = snapshot.matrix.find((item) => item.height === height);
     const widthIndex = WIDTHS.indexOf(tierFor(180, WIDTHS));
-    let price = row.prices[widthIndex] * Number(product.mult || 1);
+    let price = (row?.prices[widthIndex] ?? 0) * Number(product.mult || 1);
     if (product.clearance) price *= 1 - Math.max(0, Math.min(90, Number(product.clearanceDiscountPct || 0))) / 100;
     return Math.round(price);
   }
 
-  function renderCatalog(snapshot) {
+  function renderCatalog(snapshot: SiteSnapshot): void {
     const host = $("#catalogGrid");
     host.innerHTML = snapshot.products.length ? snapshot.products.map((product, index) => {
       const price = startingPrice(snapshot, product);
       const discount = product.clearance ? Math.max(0, Number(product.clearanceDiscountPct || 0)) : 0;
       const fullPrice = discount ? Math.round(price / (1 - discount / 100)) : price;
       return `<article class="product-card">
-        <div class="product-art"><img src="${productImages[index % productImages.length]}" alt="${escapeHtml(product.name)} בחלל מעוצב" loading="lazy" />
+        <div class="product-art"><img src="${productImages[index % productImages.length] ?? productImages[0]}" alt="${escapeHtml(product.name)} בחלל מעוצב" loading="lazy" />
           <span class="product-tag ${product.clearance ? "clearance" : ""}">${product.clearance ? `עודפים · ${discount}% הנחה` : "מיוצר לפי מידה"}</span></div>
         <div class="product-info"><span class="product-room">${escapeHtml(product.room)}</span><h3>${escapeHtml(product.name)}</h3>
           <div class="product-meta"><span class="product-price"><span>החל מ־ </span>${discount ? `<del>₪${formatPrice(fullPrice)}</del> ` : ""}<strong>₪${formatPrice(price)}</strong></span>
           <button class="product-action" data-product-id="${Number(product.id)}">למחשבון <span>←</span></button></div></div></article>`;
     }).join("") : `<div class="empty-catalog">בקרוב נעלה פתרונות חדשים לקולקציה.</div>`;
     $$(".product-action", host).forEach((button) => button.addEventListener("click", () => {
-      $("#productSelect").value = button.dataset.productId;
+      $("#productSelect").value = button.dataset.productId ?? "";
       $("#calculator").scrollIntoView({ behavior: "smooth", block: "start" });
       updatePrice();
     }));
   }
 
-  function renderCalculator(snapshot) {
+  function renderCalculator(snapshot: SiteSnapshot): void {
     const select = $("#productSelect");
     const previous = select.value;
     select.innerHTML = snapshot.products.map((product) =>
@@ -186,12 +219,24 @@
     updatePrice();
   }
 
-  function tierFor(value, tiers) {
+  function tierFor(value: number, tiers: number[]): number {
     const sorted = [...tiers].sort((a, b) => a - b);
     return sorted.find((tier) => value <= tier) ?? sorted[sorted.length - 1];
   }
 
-  function calculate(snapshot) {
+  function calculate(snapshot: SiteSnapshot): {
+    product: Product;
+    width: number;
+    height: number;
+    wTier: number;
+    hTier: number;
+    basePrice: number;
+    mult: number;
+    operation: string;
+    operationAdjustment: number;
+    clearanceDiscountPct: number;
+    price: number;
+  } | null {
     const product = snapshot.products.find((item) => String(item.id) === $("#productSelect").value);
     if (!product) return null;
     const width = Math.max(1, Number($("#widthInput").value) || 180);
@@ -210,7 +255,7 @@
     return { product, width, height, wTier, hTier, basePrice, mult, operation, operationAdjustment, clearanceDiscountPct, price };
   }
 
-  function updatePrice() {
+  function updatePrice(): void {
     const result = calculate(activeSnapshot());
     const output = $("#priceResult");
     if (!result) {
@@ -224,7 +269,7 @@
       ${result.clearanceDiscountPct ? `<span class="result-clearance">הנחת עודפים: ‎${result.clearanceDiscountPct}%</span>` : ""}</div>`;
   }
 
-  function setAdminEditing(editing) {
+  function setAdminEditing(editing: boolean): void {
     $("#readonlyNotice").hidden = editing;
     const editable = $$("#contentForm input, #contentForm textarea, #matrixEditor input, #productAddForm input, #productEditorList input, #csvPaste, #csvFile");
     editable.forEach((input) => { input.disabled = !editing; });
@@ -232,14 +277,14 @@
     $("#saveContent").disabled = !editing;
   }
 
-  function renderMatrix(snapshot) {
+  function renderMatrix(snapshot: SiteSnapshot): void {
     const host = $("#matrixEditor");
     host.innerHTML = `<table aria-label="טבלת מחירים"><thead><tr><th>גובה \\ רוחב</th>${WIDTHS.map((w) => `<th>${w}</th>`).join("")}</tr></thead><tbody>${snapshot.matrix.map((row) => `<tr><th>${row.height}</th>${row.prices.map((price, index) => `<td><input aria-label="מחיר גובה ${row.height} רוחב ${WIDTHS[index]}" type="number" min="0" step="1" value="${Number(price)}" data-height="${row.height}" data-width-index="${index}" /></td>`).join("")}</tr>`).join("")}</tbody></table>`;
     $$("input", host).forEach((input) => input.addEventListener("change", () => {
       const row = state.draft.matrix.find((item) => item.height === Number(input.dataset.height));
       const value = Number(input.value);
       if (!row || !Number.isFinite(value) || value < 0) {
-        input.value = row?.prices[Number(input.dataset.widthIndex)] ?? 0;
+        input.value = String(row?.prices[Number(input.dataset.widthIndex)] ?? 0);
         showToast("יש להזין מחיר תקין");
         return;
       }
@@ -249,14 +294,15 @@
     }));
   }
 
-  function renderProductEditor() {
+  function renderProductEditor(): void {
     $("#productEditorList").innerHTML = state.draft.products.map((product) => `<div class="product-editor" data-id="${Number(product.id)}">
       <b>${escapeHtml(product.name)}</b><small>${escapeHtml(product.room)} · מכפיל ×${Number(product.mult)}${product.clearance ? ` · עודפים ${Number(product.clearanceDiscountPct || 0)}%` : ""}</small>
       <div class="product-editor-controls"><button type="button" data-edit>עריכה</button><button type="button" data-delete>מחיקה</button></div>
     </div>`).join("") || `<div class="no-diff">אין מוצרים בקטלוג.</div>`;
     $$("#productEditorList [data-delete]").forEach((button) => button.addEventListener("click", () => {
       if (state.viewMode !== "draft") return;
-      const item = button.closest(".product-editor");
+      const item = button.closest<HTMLDivElement>(".product-editor");
+      if (!item) return;
       const product = state.draft.products.find((product) => product.id === Number(item.dataset.id));
       state.draft.products = state.draft.products.filter((product) => product.id !== Number(item.dataset.id));
       persist("מחיקת מוצר", product?.name || "").then((saved) => {
@@ -267,7 +313,8 @@
     $$("#productEditorList [data-edit]").forEach((button) => button.addEventListener("click", () => editProduct(button.closest(".product-editor"))));
   }
 
-  function editProduct(item) {
+  function editProduct(item: HTMLElement | null): void {
+    if (!item) return;
     if (state.viewMode !== "draft") return;
     const product = state.draft.products.find((entry) => entry.id === Number(item.dataset.id));
     if (!product) return;
@@ -278,9 +325,16 @@
       <label>הנחה %<input data-field="clearanceDiscountPct" type="number" min="0" max="90" value="${Number(product.clearanceDiscountPct || 0)}" /></label>
       <div class="edit-actions"><button type="button" data-cancel>ביטול</button><button type="button" data-save>שמירה</button></div>`;
     item.classList.add("editing-product");
-    item.querySelector("[data-cancel]").addEventListener("click", renderProductEditor);
-    item.querySelector("[data-save]").addEventListener("click", () => {
-      const val = (name) => item.querySelector(`[data-field="${name}"]`);
+    const cancelButton = item.querySelector<HTMLButtonElement>("[data-cancel]");
+    const saveButton = item.querySelector<HTMLButtonElement>("[data-save]");
+    if (!cancelButton || !saveButton) throw new Error("The product editor controls are missing.");
+    cancelButton.addEventListener("click", renderProductEditor);
+    saveButton.addEventListener("click", () => {
+      const val = (name: string): HTMLInputElement => {
+        const field = item.querySelector<HTMLInputElement>(`[data-field="${name}"]`);
+        if (!field) throw new Error(`Missing product field: ${name}`);
+        return field;
+      };
       const mult = Number(val("mult").value);
       const discount = Number(val("clearanceDiscountPct").value);
       if (!val("name").value.trim() || !val("room").value.trim() || !Number.isFinite(mult) || mult <= 0 || !Number.isFinite(discount) || discount < 0 || discount > 90) {
@@ -304,12 +358,13 @@
     ["hours", "שעות פעילות"],
     ["address", "כתובת"],
     ["phone", "טלפון"],
-  ];
+  ] as const;
 
-  function renderDiff() {
+  function renderDiff(): void {
     const published = state.published;
     const draft = state.draft;
-    const diffs = DIFF_FIELDS.map(([key, label]) => [label, published[key], draft[key], published[key] !== draft[key]]);
+    const diffs: [string, string | number, string | number, boolean][] = DIFF_FIELDS.map(([key, label]) =>
+      [label, published[key], draft[key], published[key] !== draft[key]]);
     diffs.push(["מספר מוצרים", published.products.length, draft.products.length, published.products.length !== draft.products.length]);
     const pubRow = published.matrix.find((row) => row.height === 220);
     const draftRow = draft.matrix.find((row) => row.height === 220);
@@ -321,11 +376,11 @@
       : `<div class="no-diff">אין שינויים בין הטיוטה לאתר החי.</div>`;
   }
 
-  function formatDate(dateString) {
+  function formatDate(dateString: string): string {
     return new Intl.DateTimeFormat("he-IL", { dateStyle: "medium", timeStyle: "short" }).format(new Date(dateString));
   }
 
-  function renderVersions() {
+  function renderVersions(): void {
     $("#versionList").innerHTML = [...state.versions].reverse().map((version) => `<div class="version-item"><div><b>v${Number(version.ver)} · ${escapeHtml(version.note)}</b><small>${escapeHtml(formatDate(version.at))}</small></div><button type="button" class="button button-outline" data-restore="${Number(version.ver)}">שחזר</button></div>`).join("");
     $$("#versionList [data-restore]").forEach((button) => button.addEventListener("click", () => restoreVersion(Number(button.dataset.restore))));
     $("#auditList").innerHTML = state.audit.slice(0, 25).map((entry) => {
@@ -334,7 +389,7 @@
     }).join("");
   }
 
-  function openAdmin(tab = "content") {
+  function openAdmin(tab = "content"): void {
     if (!isAdmin) return;
     $("#adminPanel").hidden = false;
     $("#adminPanel").classList.add("open");
@@ -346,19 +401,19 @@
     $("#adminClose").focus();
   }
 
-  function closeAdmin() {
+  function closeAdmin(): void {
     $("#adminPanel").classList.remove("open");
     $("#adminPanel").setAttribute("aria-hidden", "true");
     $("#adminBackdrop").hidden = true;
     if (isAdmin) $("#adminPanel").hidden = true;
   }
 
-  function selectTab(name) {
+  function selectTab(name: string): void {
     $$(".admin-tabs button").forEach((button) => button.classList.toggle("active", button.dataset.tab === name));
     $$(".admin-tab").forEach((section) => section.classList.toggle("active", section.id === `tab-${name}`));
   }
 
-  function showToast(message) {
+  function showToast(message: string): void {
     const toast = $("#toast");
     toast.textContent = message;
     toast.classList.add("visible");
@@ -366,7 +421,7 @@
     toastTimer = setTimeout(() => toast.classList.remove("visible"), 2500);
   }
 
-  async function publish() {
+  async function publish(): Promise<void> {
     if (!isAdmin) return;
     if (state.viewMode !== "draft") {
       showToast("יש להיכנס למצב טיוטה לפני פרסום.");
@@ -388,11 +443,11 @@
       showToast(`האתר החי עודכן לגרסה v${state.versionCounter}`);
     } catch (error) {
       console.error("Could not publish B.Quality content:", error);
-      showToast(error.message);
+      showToast(errorMessage(error, "לא ניתן לפרסם את השינויים."));
     }
   }
 
-  async function discardDraft() {
+  async function discardDraft(): Promise<void> {
     if (!isAdmin) return;
     try {
       await saveQueue;
@@ -407,11 +462,11 @@
       showToast("הטיוטה בוטלה. האתר החי נשאר ללא שינוי.");
     } catch (error) {
       console.error("Could not discard B.Quality draft:", error);
-      showToast(error.message);
+      showToast(errorMessage(error, "לא ניתן לבטל את הטיוטה."));
     }
   }
 
-  async function restoreVersion(versionNumber) {
+  async function restoreVersion(versionNumber: number): Promise<void> {
     if (!isAdmin) return;
     try {
       await saveQueue;
@@ -426,15 +481,15 @@
       showToast(`גרסה v${versionNumber} שוחזרה`);
     } catch (error) {
       console.error("Could not restore B.Quality version:", error);
-      showToast(error.message);
+      showToast(errorMessage(error, "לא ניתן לשחזר את הגרסה."));
     }
   }
 
-  function parseCsv(text) {
+  function parseCsv(text: string): PriceRow[] {
     const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     const expected = ["height_cm", "w120", "w180", "w240", "w320"];
     if (lines.length < 2) throw new Error("נדרשת שורת כותרת ולפחות שורת נתונים אחת.");
-    const parseLine = (line) => line.split(",").map((cell) => cell.trim().replace(/^"|"$/g, ""));
+    const parseLine = (line: string): string[] => line.split(",").map((cell: string) => cell.trim().replace(/^"|"$/g, ""));
     const headers = parseLine(lines[0]);
     if (headers.length !== expected.length || expected.some((header, index) => headers[index] !== header)) {
       throw new Error("כותרות העמודות חייבות להיות בדיוק: height_cm,w120,w180,w240,w320");
@@ -444,22 +499,23 @@
       const cells = parseLine(line);
       if (cells.length !== expected.length) throw new Error(`שורה ${index + 2}: נדרשות 5 עמודות.`);
       const values = cells.map(Number);
-      if (cells.some((cell) => cell === "" || !Number.isFinite(Number(cell)))) throw new Error(`שורה ${index + 2}: נמצאו ערכים שאינם מספריים.`);
-      const [height, ...prices] = values;
+      if (cells.some((cell: string) => cell === "" || !Number.isFinite(Number(cell)))) throw new Error(`שורה ${index + 2}: נמצאו ערכים שאינם מספריים.`);
+      const height = values[0];
+      const prices = values.slice(1);
       if (!Number.isInteger(height) || height <= 0) throw new Error(`שורה ${index + 2}: הגובה חייב להיות מספר שלם וחיובי.`);
       if (height <= previousHeight) throw new Error("הגבהים חייבים להיות בסדר עולה וללא כפילויות.");
-      if (prices.some((price) => price < 0)) throw new Error(`שורה ${index + 2}: המחירים חייבים להיות חיוביים או אפס.`);
+      if (prices.some((price: number) => price < 0)) throw new Error(`שורה ${index + 2}: המחירים חייבים להיות חיוביים או אפס.`);
       previousHeight = height;
       return { height, prices };
     });
     return matrix;
   }
 
-  function csvText(matrix) {
+  function csvText(matrix: PriceRow[]): string {
     return ["height_cm,w120,w180,w240,w320", ...matrix.map((row) => [row.height, ...row.prices].join(","))].join("\n");
   }
 
-  function checkCsv(text, quiet = false) {
+  function checkCsv(text: string, quiet = false): PriceRow[] | null {
     const feedback = $("#csvFeedback");
     try {
       const matrix = parseCsv(text);
@@ -467,14 +523,14 @@
       feedback.className = "csv-feedback success";
       return matrix;
     } catch (error) {
-      feedback.textContent = error.message;
+      feedback.textContent = errorMessage(error, "לא ניתן לבדוק את הקובץ.");
       feedback.className = "csv-feedback error";
       if (!quiet) return null;
       return null;
     }
   }
 
-  function answerAssistant(question) {
+  function answerAssistant(question: string): string {
     const snapshot = activeSnapshot();
     const q = question.toLowerCase();
     if (/שעות|פתוח|פתיחה|מתי/.test(q)) return `אנחנו פתוחים ${snapshot.hours}.`;
@@ -489,7 +545,7 @@
     return `אני כאן לעזור עם שעות הפעילות (${snapshot.hours}), הכתובת (${snapshot.address}), הטלפון (${snapshot.phone}) או פתרונות הצללה. מה תרצו לדעת?`;
   }
 
-  $("#calculatorForm").addEventListener("submit", (event) => {
+  $("#calculatorForm").addEventListener("submit", (event: Event) => {
     event.preventDefault();
     updatePrice();
     $("#priceResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -506,12 +562,15 @@
       window.location.assign("/");
     } catch (error) {
       console.error("Could not end B.Quality admin session:", error);
-      showToast(error.message);
+      showToast(errorMessage(error, "לא ניתן לסיים את החיבור."));
     }
   });
   $("#menuToggle").addEventListener("click", () => $(".main-nav").classList.toggle("open"));
   $$(".main-nav a").forEach((link) => link.addEventListener("click", () => $(".main-nav").classList.remove("open")));
-  $$(".admin-tabs button").forEach((button) => button.addEventListener("click", () => selectTab(button.dataset.tab)));
+  $$(".admin-tabs button").forEach((button) => button.addEventListener("click", () => {
+    const tab = button.dataset.tab;
+    if (tab) selectTab(tab);
+  }));
   $("#enterDraft").addEventListener("click", () => {
     if (!isAdmin) return;
     state.viewMode = "draft";
@@ -531,11 +590,11 @@
   $("#discardDraft").addEventListener("click", discardDraft);
   $("#discardDraftPanel").addEventListener("click", discardDraft);
   $("#refreshDiff").addEventListener("click", renderDiff);
-  $("#contentForm").addEventListener("submit", (event) => {
+  $("#contentForm").addEventListener("submit", (event: Event) => {
     event.preventDefault();
     if (!isAdmin || state.viewMode !== "draft") return;
-    const form = new FormData(event.currentTarget);
-    for (const key of ["banner", "heroTitle", "heroSubtitle", "aboutText", "hours", "phone", "address"]) {
+    const form = new FormData(event.currentTarget as HTMLFormElement);
+    for (const key of CONTENT_FIELDS) {
       state.draft[key] = String(form.get(key) || "").trim();
     }
     persist("שמירת תוכן", "עודכנו שדות התוכן").then((saved) => {
@@ -543,14 +602,19 @@
     });
     render();
   });
-  $("#contentForm").addEventListener("input", (event) => {
+  $("#contentForm").addEventListener("input", (event: Event) => {
     if (!isAdmin) return;
-    if (event.target.name) state.draft[event.target.name] = event.target.value;
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    const field = target.name;
+    if (CONTENT_FIELDS.includes(field as typeof CONTENT_FIELDS[number])) {
+      state.draft[field as typeof CONTENT_FIELDS[number]] = target.value;
+    }
   });
-  $("#productAddForm").addEventListener("submit", (event) => {
+  $("#productAddForm").addEventListener("submit", (event: Event) => {
     event.preventDefault();
     if (!isAdmin || state.viewMode !== "draft") return;
-    const form = new FormData(event.currentTarget);
+    const form = new FormData(event.currentTarget as HTMLFormElement);
     const name = String(form.get("name") || "").trim();
     const room = String(form.get("room") || "").trim();
     const mult = Number(form.get("mult"));
@@ -567,9 +631,12 @@
     persist("הוספת מוצר", name).then((saved) => {
       if (saved) showToast("המוצר נוסף לטיוטה");
     });
-    event.currentTarget.reset();
-    event.currentTarget.elements.mult.value = "1";
-    event.currentTarget.elements.clearanceDiscountPct.value = "20";
+    const formElement = event.currentTarget as HTMLFormElement;
+    formElement.reset();
+    const multiplier = formElement.elements.namedItem("mult");
+    const discountField = formElement.elements.namedItem("clearanceDiscountPct");
+    if (multiplier instanceof HTMLInputElement) multiplier.value = "1";
+    if (discountField instanceof HTMLInputElement) discountField.value = "20";
     render();
   });
   $("#exportCsv").addEventListener("click", () => {
@@ -581,16 +648,18 @@
     link.click();
     URL.revokeObjectURL(url);
   });
-  $("#csvPaste").addEventListener("input", (event) => checkCsv(event.target.value, true));
-  $("#csvFile").addEventListener("change", async (event) => {
-    const file = event.target.files[0];
+  $("#csvPaste").addEventListener("input", (event: Event) => {
+    if (event.target instanceof HTMLTextAreaElement) checkCsv(event.target.value, true);
+  });
+  $("#csvFile").addEventListener("change", async (event: Event) => {
+    const file = event.target instanceof HTMLInputElement ? event.target.files?.[0] : undefined;
     if (!file) return;
     try {
       const text = await file.text();
       $("#csvPaste").value = text;
       checkCsv(text);
     } catch (error) {
-      $("#csvFeedback").textContent = `לא ניתן לקרוא את הקובץ: ${error.message}`;
+      $("#csvFeedback").textContent = `לא ניתן לקרוא את הקובץ: ${errorMessage(error, "שגיאה לא ידועה.")}`;
       $("#csvFeedback").className = "csv-feedback error";
     }
   });
@@ -611,7 +680,7 @@
     if (!$("#assistantPanel").hidden) $("#assistantInput").focus();
   });
   $("#assistantClose").addEventListener("click", () => { $("#assistantPanel").hidden = true; });
-  $("#assistantForm").addEventListener("submit", (event) => {
+  $("#assistantForm").addEventListener("submit", (event: Event) => {
     event.preventDefault();
     const input = $("#assistantInput");
     const question = input.value.trim();
@@ -633,7 +702,7 @@
       $("#assistantPanel").hidden = true;
     }
   });
-  $("#year").textContent = new Date().getFullYear();
+  $("#year").textContent = String(new Date().getFullYear());
   syncContentForm();
   render();
 })();

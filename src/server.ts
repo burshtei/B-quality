@@ -1,13 +1,13 @@
 "use strict";
 
-const crypto = require("node:crypto");
-const fs = require("node:fs");
-const http = require("node:http");
-const path = require("node:path");
-const { DatabaseSync } = require("node:sqlite");
-const { promisify } = require("node:util");
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { SiteSnapshot, SiteState } from "./types";
 
-const root = __dirname;
+const root = path.resolve(__dirname, "..");
 const isProduction = process.env.NODE_ENV === "production";
 const isHeroku = Boolean(process.env.DYNO);
 const trustProxy = process.env.TRUST_PROXY === "true" || isHeroku;
@@ -19,8 +19,7 @@ const cookieSecure = isProduction;
 const sessionLifetimeMs = 12 * 60 * 60 * 1000;
 const requestLimit = 256 * 1024;
 const widths = [120, 180, 240, 320];
-const scrypt = promisify(crypto.scrypt);
-const contentTypes = {
+const contentTypes: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -35,6 +34,10 @@ const adminActions = new Set([
   "ייבוא CSV",
 ]);
 const loginAttempts = new Map();
+
+function isNodeError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && "code" in error;
+}
 
 if (isProduction) {
   if (adminPassword.length < 16) {
@@ -80,10 +83,10 @@ database.exec(`
 try {
   fs.chmodSync(databasePath, 0o600);
 } catch (error) {
-  if (error.code !== "ENOENT") throw error;
+  if (!isNodeError(error) || error.code !== "ENOENT") throw error;
 }
 
-const defaultSnapshot = JSON.parse(fs.readFileSync(path.join(root, "site-defaults.json"), "utf8"));
+const defaultSnapshot = JSON.parse(fs.readFileSync(path.join(root, "site-defaults.json"), "utf8")) as SiteSnapshot;
 const existingState = database.prepare("SELECT id FROM site_state WHERE id = 1").get();
 if (!existingState) {
   const initialState = {
@@ -107,19 +110,26 @@ const adminPasswordKey = adminPassword
   : null;
 
 class HttpError extends Error {
-  constructor(status, message) {
+  status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
 }
 
-function safeEqual(left, right) {
+function safeEqual(left: unknown, right: unknown): boolean {
   const leftBuffer = Buffer.from(String(left));
   const rightBuffer = Buffer.from(String(right));
   return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function sendJson(response, status, value, extraHeaders = {}) {
+function sendJson(
+  response: http.ServerResponse,
+  status: number,
+  value: unknown,
+  extraHeaders: http.OutgoingHttpHeaders = {},
+): void {
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -128,7 +138,7 @@ function sendJson(response, status, value, extraHeaders = {}) {
   response.end(JSON.stringify(value));
 }
 
-function readBody(request) {
+function readBody(request: http.IncomingMessage): Promise<Record<string, any>> {
   return new Promise((resolve, reject) => {
     const contentType = String(request.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
     if (contentType !== "application/json") {
@@ -138,7 +148,7 @@ function readBody(request) {
 
     let body = "";
     request.setEncoding("utf8");
-    request.on("data", (chunk) => {
+    request.on("data", (chunk: string) => {
       body += chunk;
       if (Buffer.byteLength(body) > requestLimit) {
         reject(new HttpError(413, "Request body is too large."));
@@ -147,7 +157,12 @@ function readBody(request) {
     });
     request.on("end", () => {
       try {
-        resolve(JSON.parse(body));
+        const parsed: unknown = JSON.parse(body);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          reject(new HttpError(400, "Invalid JSON body."));
+          return;
+        }
+        resolve(parsed as Record<string, any>);
       } catch {
         reject(new HttpError(400, "Invalid JSON body."));
       }
@@ -156,13 +171,13 @@ function readBody(request) {
   });
 }
 
-function getRequestProtocol(request) {
-  if (request.socket.encrypted) return "https";
+function getRequestProtocol(request: http.IncomingMessage): "http" | "https" {
+  if ("encrypted" in request.socket && request.socket.encrypted) return "https";
   if (trustProxy && request.headers["x-forwarded-proto"] === "https") return "https";
   return "http";
 }
 
-function requireSameOrigin(request) {
+function requireSameOrigin(request: http.IncomingMessage): void {
   const origin = request.headers.origin;
   if (!origin) throw new HttpError(403, "Request origin is required.");
   let parsedOrigin;
@@ -179,14 +194,14 @@ function requireSameOrigin(request) {
   }
 }
 
-function requestAddress(request) {
+function requestAddress(request: http.IncomingMessage): string {
   if (trustProxy && typeof request.headers["x-forwarded-for"] === "string") {
     return request.headers["x-forwarded-for"].split(",")[0].trim().slice(0, 80);
   }
   return request.socket.remoteAddress || "unknown";
 }
 
-function checkLoginRate(request) {
+function checkLoginRate(request: http.IncomingMessage): string {
   const address = requestAddress(request);
   const now = Date.now();
   const attempt = loginAttempts.get(address);
@@ -199,30 +214,36 @@ function checkLoginRate(request) {
   return address;
 }
 
-function noteFailedLogin(address) {
+function noteFailedLogin(address: string): void {
   const attempt = loginAttempts.get(address);
   loginAttempts.set(address, attempt ? { ...attempt, count: attempt.count + 1 } : { startedAt: Date.now(), count: 1 });
 }
 
-async function verifyPassword(value) {
+async function verifyPassword(value: unknown): Promise<boolean> {
   if (!adminPasswordKey || typeof value !== "string" || value.length > 1024) return false;
-  const candidate = await scrypt(value, passwordSalt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const candidate = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(value, passwordSalt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (error, key) => {
+      if (error) reject(error);
+      else resolve(key);
+    });
+  });
   return crypto.timingSafeEqual(candidate, adminPasswordKey);
 }
 
-function readCookies(request) {
-  return Object.fromEntries((request.headers.cookie || "").split(";").map((item) => {
+function readCookies(request: http.IncomingMessage): Record<string, string> {
+  return Object.fromEntries(String(request.headers.cookie || "").split(";").map((item: string) => {
     const separator = item.indexOf("=");
     if (separator < 0) return ["", ""];
     return [item.slice(0, separator).trim(), item.slice(separator + 1).trim()];
   }));
 }
 
-function loadSession(request) {
+function loadSession(request: http.IncomingMessage): { tokenHash: string; csrfToken: string } | null {
   const token = readCookies(request)[cookieName];
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-  const session = database.prepare("SELECT token_hash, csrf_token, expires_at FROM admin_sessions WHERE token_hash = ?").get(tokenHash);
+  const session = database.prepare("SELECT token_hash, csrf_token, expires_at FROM admin_sessions WHERE token_hash = ?").get(tokenHash) as
+    { token_hash: string; csrf_token: string; expires_at: number } | undefined;
   if (!session) return null;
   if (session.expires_at <= Date.now()) {
     database.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(tokenHash);
@@ -231,19 +252,19 @@ function loadSession(request) {
   return { tokenHash, csrfToken: session.csrf_token };
 }
 
-function requireCsrf(request, session) {
+function requireCsrf(request: http.IncomingMessage, session: { csrfToken: string }): void {
   requireSameOrigin(request);
   const token = request.headers["x-csrf-token"];
   if (!safeEqual(token, session.csrfToken)) throw new HttpError(403, "Invalid CSRF token.");
 }
 
-function loadStoredState() {
+function loadStoredState(): SiteState {
   const row = database.prepare("SELECT revision, state_json FROM site_state WHERE id = 1").get();
   if (!row) throw new Error("Site content has not been initialized.");
-  return JSON.parse(row.state_json);
+  return JSON.parse(String(row.state_json)) as SiteState;
 }
 
-function publicState(state) {
+function publicState(state: SiteState): SiteState {
   const snapshot = structuredClone(state.published);
   return {
     revision: state.revision,
@@ -256,10 +277,11 @@ function publicState(state) {
   };
 }
 
-function validateSnapshot(snapshot) {
+function validateSnapshot(snapshot: unknown): SiteSnapshot {
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
     throw new HttpError(400, "Invalid site content.");
   }
+  const content = snapshot as Record<string, any>;
   const textLimits = {
     banner: 300,
     heroTitle: 120,
@@ -270,28 +292,28 @@ function validateSnapshot(snapshot) {
     phone: 30,
   };
   for (const [key, limit] of Object.entries(textLimits)) {
-    if (typeof snapshot[key] !== "string" || snapshot[key].length > limit) {
+    if (typeof content[key] !== "string" || content[key].length > limit) {
       throw new HttpError(400, `Invalid content field: ${key}.`);
     }
   }
-  if (!/^[+0-9 ()-]{7,30}$/.test(snapshot.phone)) throw new HttpError(400, "Invalid phone number.");
-  if (!Array.isArray(snapshot.matrix) || snapshot.matrix.length < 1 || snapshot.matrix.length > 20) {
+  if (!/^[+0-9 ()-]{7,30}$/.test(content.phone)) throw new HttpError(400, "Invalid phone number.");
+  if (!Array.isArray(content.matrix) || content.matrix.length < 1 || content.matrix.length > 20) {
     throw new HttpError(400, "The price matrix must contain 1–20 height rows.");
   }
   let previousHeight = 0;
-  for (const row of snapshot.matrix) {
+  for (const row of content.matrix) {
     if (!row || !Number.isInteger(row.height) || row.height <= previousHeight || row.height > 1000 ||
       !Array.isArray(row.prices) || row.prices.length !== widths.length ||
-      row.prices.some((price) => !Number.isFinite(price) || price < 0 || price > 10000000)) {
+      row.prices.some((price: number) => !Number.isFinite(price) || price < 0 || price > 10000000)) {
       throw new HttpError(400, "Invalid price matrix.");
     }
     previousHeight = row.height;
   }
-  if (!Array.isArray(snapshot.products) || snapshot.products.length > 100) {
+  if (!Array.isArray(content.products) || content.products.length > 100) {
     throw new HttpError(400, "The product catalog is invalid.");
   }
   const productIds = new Set();
-  for (const product of snapshot.products) {
+  for (const product of content.products) {
     if (!product || !Number.isSafeInteger(product.id) || product.id <= 0 || productIds.has(product.id) ||
       typeof product.name !== "string" || !product.name.trim() || product.name.length > 100 ||
       typeof product.room !== "string" || !product.room.trim() || product.room.length > 100 ||
@@ -304,9 +326,15 @@ function validateSnapshot(snapshot) {
     productIds.add(product.id);
   }
   return {
-    ...Object.fromEntries(Object.keys(textLimits).map((key) => [key, snapshot[key]])),
-    matrix: snapshot.matrix.map((row) => ({ height: row.height, prices: [...row.prices] })),
-    products: snapshot.products.map((product) => ({
+    banner: content.banner,
+    heroTitle: content.heroTitle,
+    heroSubtitle: content.heroSubtitle,
+    aboutText: content.aboutText,
+    address: content.address,
+    hours: content.hours,
+    phone: content.phone,
+    matrix: content.matrix.map((row) => ({ height: row.height, prices: [...row.prices] })),
+    products: content.products.map((product) => ({
       id: product.id,
       name: product.name.trim(),
       room: product.room.trim(),
@@ -317,13 +345,13 @@ function validateSnapshot(snapshot) {
   };
 }
 
-function addAudit(state, action, detail = "") {
+function addAudit(state: SiteState, action: string, detail: unknown = ""): void {
   const safeDetail = String(detail).replace(/[\r\n\u0000-\u001f]/g, " ").trim().slice(0, 120);
   state.audit.unshift(`${new Date().toISOString()} · ${action}${safeDetail ? ` · ${safeDetail}` : ""}`);
   state.audit = state.audit.slice(0, 80);
 }
 
-function updateState(expectedRevision, mutate) {
+function updateState(expectedRevision: unknown, mutate: (state: SiteState) => void): SiteState {
   database.exec("BEGIN IMMEDIATE");
   try {
     const current = loadStoredState();
@@ -345,7 +373,7 @@ function updateState(expectedRevision, mutate) {
   }
 }
 
-function safeSerialize(value) {
+function safeSerialize(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, "\\u003c")
     .replace(/>/g, "\\u003e")
@@ -354,7 +382,7 @@ function safeSerialize(value) {
     .replace(/\u2029/g, "\\u2029");
 }
 
-function setSecurityHeaders(response, nonce) {
+function setSecurityHeaders(response: http.ServerResponse, nonce: string): void {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("X-Frame-Options", "DENY");
   response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -363,20 +391,20 @@ function setSecurityHeaders(response, nonce) {
   if (isProduction) response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
 }
 
-function adminCookie(token) {
+function adminCookie(token: string): string {
   return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(sessionLifetimeMs / 1000)}${cookieSecure ? "; Secure" : ""}`;
 }
 
-function clearAdminCookie() {
+function clearAdminCookie(): string {
   return `${cookieName}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${cookieSecure ? "; Secure" : ""}`;
 }
 
-async function handleRequest(request, response) {
+async function handleRequest(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
   const nonce = crypto.randomBytes(18).toString("base64");
   setSecurityHeaders(response, nonce);
   let url;
   try {
-    url = new URL(request.url, "http://localhost");
+    url = new URL(request.url || "/", "http://localhost");
   } catch {
     response.writeHead(400).end("Bad request");
     return;
@@ -536,7 +564,9 @@ async function handleRequest(request, response) {
       response.writeHead(404, { "Cache-Control": "no-store" }).end("Not found");
       return;
     }
-    const filePath = path.resolve(root, `.${pathname}`);
+    const filePath = pathname.endsWith(".js")
+      ? path.join(root, "dist", path.basename(pathname))
+      : path.resolve(root, `.${pathname}`);
     if (!filePath.startsWith(`${root}${path.sep}`)) {
       response.writeHead(403, { "Cache-Control": "no-store" }).end("Forbidden");
       return;
@@ -545,11 +575,11 @@ async function handleRequest(request, response) {
       const content = fs.readFileSync(filePath);
       response.writeHead(200, {
         "Content-Type": contentTypes[path.extname(filePath)] || "application/octet-stream",
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": pathname.endsWith(".js") ? "no-cache" : "public, max-age=3600",
       });
       response.end(request.method === "HEAD" ? undefined : content);
     } catch (error) {
-      if (error.code === "ENOENT") response.writeHead(404).end("Not found");
+      if (isNodeError(error) && error.code === "ENOENT") response.writeHead(404).end("Not found");
       else throw error;
     }
     return;
@@ -558,7 +588,7 @@ async function handleRequest(request, response) {
   response.writeHead(405, { Allow: "GET, HEAD, POST, PUT" }).end("Method not allowed");
 }
 
-const server = http.createServer((request, response) => {
+const server = http.createServer((request: http.IncomingMessage, response: http.ServerResponse) => {
   handleRequest(request, response).catch((error) => {
     if (response.headersSent) {
       response.destroy();
@@ -575,7 +605,7 @@ const server = http.createServer((request, response) => {
 
 server.listen(port, "0.0.0.0", () => {
   const address = server.address();
-  console.log(`B.Quality listening on port ${typeof address === "object" ? address.port : address}`);
+  console.log(`B.Quality listening on port ${typeof address === "object" && address ? address.port : address}`);
 });
 
 function shutdown() {

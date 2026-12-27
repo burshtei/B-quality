@@ -4,13 +4,17 @@ A Hebrew, right-to-left storefront and server-backed content management system f
 
 ## Run locally
 
-Requires Node.js 22.13 or newer. No package installation is required.
+Requires Node.js 22.13 or newer.
 
 ```sh
+npm install
+npm run build
 ADMIN_USERNAME=admin ADMIN_PASSWORD='a-long-local-password' npm start
 ```
 
 Open <http://localhost:4173>. The local SQLite database is created in `./data/`. Set `DATA_DIR` to choose another writable data directory.
+
+The build compiles the typed server and browser code to `dist/`. Heroku runs the same build with `heroku-postbuild`; `Procfile` starts the compiled server.
 
 Run the automated server tests with:
 

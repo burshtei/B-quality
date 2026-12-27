@@ -15,7 +15,7 @@ let serverProcess;
 let baseUrl;
 
 async function startServer() {
-  serverProcess = spawn(process.execPath, ["server.js"], {
+  serverProcess = spawn(process.execPath, ["dist/server.js"], {
     cwd: root,
     env: {
       ...process.env,
@@ -91,9 +91,14 @@ test("admin login, server-side publishing, persistence, and session controls", a
   const publicBeforeLogin = await fetch(`${baseUrl}/`, { headers: secureHeaders() });
   const publicHtml = await publicBeforeLogin.text();
   assert.match(publicHtml, /window\.BQUALITY_ADMIN_AUTH = false/);
+  assert.match(publicHtml, /type="module"/);
   assert.equal(bootstrapFrom(publicHtml).published.heroTitle, "אור, בדיוק|במידה שלכם.");
   assert.match(publicBeforeLogin.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.match(publicBeforeLogin.headers.get("strict-transport-security"), /max-age=/);
+  const compiledApp = await fetch(`${baseUrl}/app.js`, { headers: secureHeaders() });
+  assert.equal(compiledApp.status, 200);
+  assert.match(compiledApp.headers.get("cache-control"), /no-cache/);
+  assert.doesNotMatch(await compiledApp.text(), /\bexports\./);
 
   const wrongLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: "POST",
@@ -205,7 +210,7 @@ test("production Heroku startup falls back to writable ephemeral storage", async
   const herokuEnv = { ...process.env };
   delete herokuEnv.DATA_DIR;
   delete herokuEnv.TRUST_PROXY;
-  const herokuServer = spawn(process.execPath, ["server.js"], {
+  const herokuServer = spawn(process.execPath, ["dist/server.js"], {
     cwd: root,
     env: {
       ...herokuEnv,
