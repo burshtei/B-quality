@@ -31,7 +31,7 @@ The app refuses to start in production without a strong admin password. When `DA
 
 **Deployment topology:** The built-in SQLite store is designed for one app instance on a host with persistent disk. Do not run multiple replicas against separate local disks. Stop the app cleanly before copying the database file for a backup, and test restores. For horizontal scaling, high availability, or network-mounted storage, migrate the data layer to a managed PostgreSQL service before adding replicas.
 
-**Heroku:** Set `ADMIN_PASSWORD` (at least 16 characters) and `TRUST_PROXY=true` in Heroku Config Vars. Heroku dyno disk, including `/tmp/bquality-data`, is ephemeral and is lost on restart or redeploy; use Heroku Postgres or an external SQLite-compatible persistent store before relying on published CMS data. The repository includes a `Procfile` that starts the app with `npm start`.
+**Heroku:** Set `ADMIN_PASSWORD` (at least 16 characters) in Heroku Config Vars. The app automatically trusts Heroku's HTTPS proxy headers on dynos. Heroku dyno disk, including `/tmp/bquality-data`, is ephemeral and is lost on restart or redeploy; use Heroku Postgres or an external SQLite-compatible persistent store before relying on published CMS data. The repository includes a `Procfile` that starts the app with `npm start`.
 
 The app's sign-in throttle is process-local. Keep the app behind a trusted HTTPS edge and configure edge-level rate limiting for `/api/auth/login` before exposing it to the public internet.
 

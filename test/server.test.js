@@ -204,13 +204,13 @@ test("admin login, server-side publishing, persistence, and session controls", a
 test("production Heroku startup falls back to writable ephemeral storage", async () => {
   const herokuEnv = { ...process.env };
   delete herokuEnv.DATA_DIR;
+  delete herokuEnv.TRUST_PROXY;
   const herokuServer = spawn(process.execPath, ["server.js"], {
     cwd: root,
     env: {
       ...herokuEnv,
       NODE_ENV: "production",
       DYNO: "web.1",
-      TRUST_PROXY: "true",
       ADMIN_USERNAME: "editor",
       ADMIN_PASSWORD: adminPassword,
       PORT: "0",
@@ -245,6 +245,11 @@ test("production Heroku startup falls back to writable ephemeral storage", async
 
   await started;
   assert.match(errorOutput, /ephemeral Heroku storage/);
+  const port = Number(output.match(/B\.Quality listening on port (\d+)/)[1]);
+  const healthCheck = await fetch(`http://127.0.0.1:${port}/healthz`, {
+    headers: { "X-Forwarded-Proto": "https" },
+  });
+  assert.equal(healthCheck.status, 200);
   if (herokuServer.exitCode === null) {
     const exited = once(herokuServer, "exit");
     herokuServer.kill("SIGTERM");

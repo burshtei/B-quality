@@ -9,8 +9,8 @@ const { promisify } = require("node:util");
 
 const root = __dirname;
 const isProduction = process.env.NODE_ENV === "production";
-const trustProxy = process.env.TRUST_PROXY === "true";
 const isHeroku = Boolean(process.env.DYNO);
+const trustProxy = process.env.TRUST_PROXY === "true" || isHeroku;
 const port = process.env.PORT === undefined ? 4173 : Number(process.env.PORT);
 const adminUsername = process.env.ADMIN_USERNAME || "admin";
 const adminPassword = process.env.ADMIN_PASSWORD || "";
