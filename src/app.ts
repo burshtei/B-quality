@@ -45,6 +45,24 @@ declare global {
     [...scope.querySelectorAll<T>(selector)];
   let toastTimer: ReturnType<typeof setTimeout>;
   let saveQueue: Promise<boolean> = Promise.resolve(true);
+  let revealObserver: IntersectionObserver | null = null;
+  const observedMotionElements = new WeakSet<Element>();
+  const motionSelector = [
+    ".trust-strip > div",
+    ".process-heading",
+    ".process-step",
+    ".section-heading",
+    ".product-card",
+    ".feature-image",
+    ".feature-copy",
+    ".calculator-intro",
+    ".calculator-card",
+    ".faq-intro",
+    ".faq-list",
+    ".clearance-art",
+    ".clearance-copy",
+    ".contact-strip > *",
+  ].join(",");
 
   function errorMessage(error: unknown, fallback: string): string {
     return error instanceof Error ? error.message : fallback;
@@ -162,6 +180,80 @@ declare global {
     renderDiff();
     renderVersions();
     setAdminEditing(state.viewMode === "draft");
+    observeMotionElements();
+  }
+
+  function observeMotionElements(): void {
+    const elements = $$(motionSelector);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) {
+      elements.forEach((element) => element.classList.add("is-visible"));
+      return;
+    }
+
+    revealObserver ??= new IntersectionObserver((entries, observer) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("is-visible");
+        observer.unobserve(entry.target);
+      });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+
+    elements.forEach((element) => {
+      if (observedMotionElements.has(element)) return;
+      observedMotionElements.add(element);
+      element.classList.add("motion-ready");
+      revealObserver?.observe(element);
+    });
+  }
+
+  function startHeroSlideshow(): void {
+    const host = $("#heroSlideshow");
+    const frames = $$(".hero-image", host);
+    const count = $("#heroSlideCount");
+    const caption = $("#heroSlideCaption");
+    const pauseButton = $("#heroPause");
+    const scenes = [
+      { image: "סלון מואר עם וילונות הצללה רכים", caption: "אור טבעי, בקצב שלכם" },
+      { image: "אור שמש נשפך פנימה דרך וילון בהיר", caption: "רכות שמרגישים בכל יום" },
+      { image: "וילון בהתאמה אישית בחלל מעוצב", caption: "דיוק שמתחיל בפרטים" },
+      { image: "פתרון הצללה מעץ לבית", caption: "חומרים עם נוכחות שקטה" },
+    ];
+    if (frames.length !== 2) throw new Error("The hero slideshow requires two image layers.");
+
+    let activeFrame = 0;
+    let activeScene = 0;
+    let paused = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    frames[1].dataset.scene = "1";
+    frames[1].setAttribute("aria-hidden", "true");
+
+    const updatePauseButton = (): void => {
+      pauseButton.setAttribute("aria-pressed", String(paused));
+      pauseButton.setAttribute("aria-label", paused ? "הפעלת תמונות" : "השהיית תמונות");
+      pauseButton.textContent = paused ? "▶" : "Ⅱ";
+    };
+
+    pauseButton.addEventListener("click", () => {
+      paused = !paused;
+      updatePauseButton();
+    });
+
+    window.setInterval(() => {
+      if (paused || document.hidden) return;
+      const nextScene = (activeScene + 1) % scenes.length;
+      const nextFrame = 1 - activeFrame;
+      frames[nextFrame].dataset.scene = String(nextScene);
+      frames[nextFrame].setAttribute("aria-hidden", "false");
+      frames[nextFrame].classList.add("is-active");
+      frames[activeFrame].classList.remove("is-active");
+      frames[activeFrame].setAttribute("aria-hidden", "true");
+      activeFrame = nextFrame;
+      activeScene = nextScene;
+      count.textContent = `${String(nextScene + 1).padStart(2, "0")} / ${String(scenes.length).padStart(2, "0")}`;
+      caption.textContent = scenes[nextScene].caption;
+      host.setAttribute("aria-label", scenes[nextScene].image);
+    }, 5600);
+
+    updatePauseButton();
   }
 
   function syncContentForm() {
@@ -705,4 +797,14 @@ declare global {
   $("#year").textContent = String(new Date().getFullYear());
   syncContentForm();
   render();
+  startHeroSlideshow();
+  const header = $(".site-header");
+  let scrollFrame = 0;
+  window.addEventListener("scroll", () => {
+    if (scrollFrame) return;
+    scrollFrame = window.requestAnimationFrame(() => {
+      header.classList.toggle("is-scrolled", window.scrollY > 12);
+      scrollFrame = 0;
+    });
+  }, { passive: true });
 })();

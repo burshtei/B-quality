@@ -11,12 +11,12 @@
     <meta property="og:locale" content="he_IL" />
     <title>B.Quality — אור, בדיוק במידה</title>
     <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./styles.css?v=3" />
     <script nonce="__CSP_NONCE__">
       window.BQUALITY_ADMIN_AUTH = __BQUALITY_ADMIN_AUTH__;
       window.BQUALITY_BOOTSTRAP = __BQUALITY_BOOTSTRAP__;
     </script>
-    <script src="./app.js?v=2" type="module"></script>
+    <script src="./app.js?v=3" type="module"></script>
   </head>
   <body>
     <div class="preview-bar" id="previewBar" hidden>
@@ -59,8 +59,12 @@
           <div class="hero-proof"><span class="proof-stars">★★★★★</span><span>עיצוב. דיוק. שקט.</span><span class="proof-divider"></span><span>מאז 1998</span></div>
         </div>
         <div class="hero-visual">
-          <div class="hero-photo" role="img" aria-label="סלון מואר עם וילונות הצללה רכים"></div>
-          <div class="photo-caption"><span>01 / 03</span><span>אור טבעי, בקצב שלכם</span></div>
+          <div class="hero-photo" id="heroSlideshow" role="img" aria-label="סלון מואר עם וילונות הצללה רכים">
+            <span class="hero-image is-active" data-scene="0" aria-hidden="true"></span>
+            <span class="hero-image" data-scene="1" aria-hidden="true"></span>
+          </div>
+          <div class="photo-caption"><span id="heroSlideCount">01 / 04</span><span id="heroSlideCaption">אור טבעי, בקצב שלכם</span></div>
+          <button class="hero-pause" id="heroPause" type="button" aria-label="השהיית תמונות" aria-pressed="false">Ⅱ</button>
           <div class="hero-sticker"><span>תכנון<br />אישי</span><b>✳</b></div>
           <div class="hero-side-note">LIGHT, MADE YOURS</div>
         </div>

@@ -289,3 +289,29 @@ body{background:radial-gradient(ellipse at 86% 6%,rgba(222,215,195,.23),transpar
   from{opacity:0;transform:translateY(12px)}
   to{opacity:1;transform:translateY(0)}
 }
+
+.site-header{transition:box-shadow .3s,background .3s}
+.site-header.is-scrolled{background:rgba(245,242,234,.97);box-shadow:0 10px 32px rgba(37,42,33,.08)}
+.hero-photo{background:none;overflow:hidden}
+.hero-image{position:absolute;inset:0;z-index:0;background-position:center;background-size:cover;opacity:0;transform:scale(1.06);transition:opacity 1.2s ease,transform 7s cubic-bezier(.2,.65,.3,1)}
+.hero-image.is-active{opacity:1;transform:scale(1)}
+.hero-image[data-scene="0"]{background-image:linear-gradient(0deg,rgba(32,37,30,.18),rgba(32,37,30,.02) 48%),url("./assets/hero-room.svg")}
+.hero-image[data-scene="1"]{background-image:linear-gradient(0deg,rgba(32,37,30,.16),rgba(32,37,30,.02) 48%),url("./assets/feature-room.svg")}
+.hero-image[data-scene="2"]{background-image:linear-gradient(0deg,rgba(32,37,30,.16),rgba(32,37,30,.02) 48%),url("./assets/product-curtain.svg")}
+.hero-image[data-scene="3"]{background-image:linear-gradient(0deg,rgba(32,37,30,.16),rgba(32,37,30,.02) 48%),url("./assets/product-wood.svg")}
+.hero-pause{position:absolute;z-index:3;left:45px;bottom:32px;width:32px;height:32px;border:1px solid rgba(255,255,255,.7);border-radius:50%;background:rgba(37,42,33,.5);color:white;display:grid;place-items:center;cursor:pointer;font-size:10px;backdrop-filter:blur(8px);transition:background .2s,transform .2s}
+.hero-pause:hover{background:var(--olive-dark);transform:scale(1.06)}
+.motion-ready{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.65,.3,1)}
+.motion-ready.is-visible{opacity:1;transform:translateY(0)}
+.process-step:nth-child(2),.product-card:nth-child(2),.trust-strip>div:nth-child(2){transition-delay:.08s}
+.process-step:nth-child(3),.product-card:nth-child(3),.trust-strip>div:nth-child(3){transition-delay:.16s}
+.trust-strip>div:nth-child(4){transition-delay:.24s}
+.product-card.motion-ready.is-visible:hover{transform:translateY(-6px)}
+@media(max-width:760px){
+  .hero-pause{left:31px;bottom:31px;width:29px;height:29px}
+}
+@media(prefers-reduced-motion:reduce){
+  .motion-ready{opacity:1!important;transform:none!important;transition:none!important}
+  .hero-image{transition:none!important;transform:none!important}
+  .hero-pause{transition:none!important}
+}
